@@ -17,7 +17,7 @@ button:disabled{opacity:.5}
 <div class="card" id="rank"></div>
 <div class="card score"><div>BẠN<b class="n" id="me">0</b></div><div>⏱<b class="n" id="time">60</b></div><div>🤖 BOT<b class="n" id="bot">0</b></div></div>
 <div class="cam"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
-<p id="msg">Đặt máy ngang hông, quay từ bên hông, thấy rõ từ vai đến chân.</p>
+<p id="msg" style="font-size:22px;font-weight:700">Đặt máy ngang hông, quay từ bên hông, thấy rõ từ vai đến chân.</p>
 <button id="go">Vào trận</button>
 <details class="card"><summary>Bảng danh hạng</summary><div id="list"></div></details>
 <script type="module">
@@ -77,12 +77,16 @@ function count(l){
   if(sum(s)<3){$('msg').textContent='Lùi ra để thấy cả người';return}
   const [sh,el,wr,hip,an]=s.map(i=>l[i]);
   const knee=l[s===L?25:26];
-  const flat=Math.abs(sh.x-an.x)*$('v').videoWidth>Math.abs(sh.y-an.y)*$('v').videoHeight;
-  if(!flat||angle(sh,hip,an)<150){$('msg').textContent='Vào tư thế: nằm sấp, thẳng lưng';down=false;return}
-  if(knee.visibility<.5||angle(hip,knee,an)<150){$('msg').textContent='Duỗi thẳng gối, không chống gối';down=false;return}
+  const flat=Math.abs(sh.x-an.x)*$('v').videoWidth>Math.abs(sh.y-an.y)*$('v').videoHeight*.7;
+  const body=Math.round(angle(sh,hip,an)),leg=Math.round(angle(hip,knee,an));
+  const err=!flat?'Người chưa nằm ngang: quay máy từ BÊN HÔNG'
+    :body<135?`Lưng chưa thẳng (${body}°, cần 135°)`
+    :knee.visibility>.5&&leg<135?`Gối đang gập (${leg}°), đừng chống gối`:'';
+  if(err){$('msg').textContent=err;down=false;return}
   const e=angle(sh,el,wr);
-  if(e<95){down=true;$('msg').textContent='Đẩy lên!'}
-  else if(e>155&&down&&performance.now()-last>500){down=false;last=performance.now();$('me').textContent=++me;$('msg').textContent='Tính 1 cái ✔'}
+  if(e<100){down=true;$('msg').textContent='Đẩy lên!'}
+  else if(!down&&performance.now()-last>800)$('msg').textContent=`Tư thế OK, hạ người xuống (tay ${Math.round(e)}°)`;
+  else if(e>150&&down&&performance.now()-last>500){down=false;last=performance.now();$('me').textContent=++me;$('msg').textContent='Tính 1 cái ✔'}
 }
 function tick(){
   const now=performance.now(),left=end-now;
