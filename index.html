@@ -17,7 +17,7 @@ button:disabled{opacity:.5}
 <div class="card" id="rank"></div>
 <div class="card score"><div>BẠN<b class="n" id="me">0</b></div><div>⏱<b class="n" id="time">60</b></div><div>🤖 BOT<b class="n" id="bot">0</b></div></div>
 <div class="cam"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
-<p id="msg" style="font-size:22px;font-weight:700">Đặt máy ngang hông, quay từ bên hông, thấy rõ từ vai đến chân.</p>
+<p id="msg" style="font-size:22px;font-weight:700">Dựng máy trước mặt (thấy vai và hai tay), hoặc đặt bên hông (thấy cả người).</p>
 <button id="go">Vào trận</button>
 <details class="card"><summary>Bảng danh hạng</summary><div id="list"></div></details>
 <script type="module">
@@ -70,6 +70,7 @@ function start(){
   end=performance.now()+70000;pace=50000/rank()[2];next=performance.now()+10000+pace;playing=true;
 }
 function count(l){
+  if(front(l))return;
   // chọn bên thân nhìn rõ hơn: vai, khuỷu, cổ tay, hông, cổ chân
   const sum=s=>s.reduce((t,i)=>t+l[i].visibility,0);
   const L=[11,13,15,23,27],R=[12,14,16,24,28];
@@ -87,6 +88,20 @@ function count(l){
   if(e<100){down=true;$('msg').textContent='Đẩy lên!'}
   else if(!down&&performance.now()-last>800)$('msg').textContent=`Tư thế OK, hạ người xuống (tay ${Math.round(e)}°)`;
   else if(e>150&&down&&performance.now()-last>500){down=false;last=performance.now();$('me').textContent=++me;$('msg').textContent='Tính 1 cái ✔'}
+}
+// máy dựng trước mặt: đo độ cao vai so với cổ tay, theo bề rộng vai
+function front(l){
+  const w=$('v').videoWidth,h=$('v').videoHeight,[a,b,c,d,hl,hr]=[11,12,15,16,23,24].map(i=>l[i]);
+  const wide=Math.abs(a.x-b.x)*w,shY=(a.y+b.y)/2,hipY=(hl.y+hr.y)/2;
+  const torso=Math.hypot((a.x+b.x-hl.x-hr.x)/2*w,(shY-hipY)*h);
+  if(wide<torso*.6)return false; // đang quay từ bên hông
+  if(Math.min(a.visibility,b.visibility,c.visibility,d.visibility)<.5){$('msg').textContent='Cần thấy rõ hai vai và hai bàn tay';down=false;return true}
+  if(Math.min(hl.visibility,hr.visibility)>.5&&(hipY-shY)*h>wide*.9){$('msg').textContent='Vào tư thế chống đẩy, đừng đứng';down=false;return true}
+  const k=((c.y+d.y)/2-shY)*h/wide;
+  if(k<.75){down=true;$('msg').textContent='Đẩy lên!'}
+  else if(k>1.15&&down&&performance.now()-last>500){down=false;last=performance.now();$('me').textContent=++me;$('msg').textContent='Tính 1 cái ✔'}
+  else if(!down&&performance.now()-last>800)$('msg').textContent='Tư thế OK, hạ người xuống';
+  return true;
 }
 function tick(){
   const now=performance.now(),left=end-now;
