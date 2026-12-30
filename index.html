@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Solo Chống Đẩy</title>
+<style>
+:root{color-scheme:light;--bg:#f4f2ee;--card:#fff;--tx:#181818;--ac:#e8452c}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121214;--card:#1e1e22;--tx:#f2f2f2;--ac:#ff6a4d}}
+body{margin:0;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom);background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;text-align:center}
+.card{background:var(--card);border-radius:14px;padding:10px;margin:10px 0}
+.score{display:flex;justify-content:space-around}b.n{font-size:48px;display:block}
+.cam{position:relative}video,canvas{width:100%;border-radius:14px}video{display:block;background:#000}video,canvas{height:70vh;object-fit:contain}
+@media(orientation:landscape){video,canvas{height:92vh}}
+canvas{position:absolute;left:0;top:0}.cam{transform:scaleX(-1)}
+button{width:100%;padding:16px;border:0;border-radius:12px;background:var(--ac);color:#fff;font-size:18px;font-weight:700}
+button:disabled{opacity:.5}
+</style></head><body>
+<div class="card" id="rank"></div>
+<div class="card score"><div>BẠN<b class="n" id="me">0</b></div><div>⏱<b class="n" id="time">60</b></div><div>🤖 BOT<b class="n" id="bot">0</b></div></div>
+<div class="cam"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
+<p id="msg">Đặt máy ngang hông, quay từ bên hông, thấy rõ từ vai đến chân.</p>
+<button id="go">Vào trận</button>
+<details class="card"><summary>Bảng danh hạng</summary><div id="list"></div></details>
+<script type="module">
+const $=id=>document.getElementById(id);
+const RANKS=[["Đồng",0,12],["Bạc",100,18],["Vàng",250,25],["Bạch Kim",450,32],["Kim Cương",700,40],["Cao Thủ",1000,48],["Thách Đấu",1400,58]];
+let pts=0;try{pts=+localStorage.getItem('pts')||0}catch{}
+const rank=()=>[...RANKS].reverse().find(r=>pts>=r[1]);
+const show=()=>$('rank').textContent=`🏅 ${rank()[0]} · ${pts} điểm`;show();
+$('list').innerHTML=RANKS.map(r=>`<p>${r[0]}: từ ${r[1]} điểm · bot khoảng ${r[2]} cái/phút</p>`).join('');
+let pose,mod,playing=false,me=0,bot=0,down=false,end=0,next=0,pace=0,chk=null,last=0;
+
+async function setup(){
+  $('msg').textContent='Đang tải bộ nhận diện…';
+  mod=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+  const files=await mod.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  const p=await mod.PoseLandmarker.createFromOptions(files,{runningMode:'VIDEO',baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'}});
+  $('v').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});
+  await $('v').play();pose=p;loop();
+}
+const angle=(a,b,c)=>{const v=$('v'),w=v.videoWidth,h=v.videoHeight;
+  let d=Math.abs(Math.atan2((c.y-b.y)*h,(c.x-b.x)*w)-Math.atan2((a.y-b.y)*h,(a.x-b.x)*w))*180/Math.PI;
+  return d>180?360-d:d};
+
+function loop(){
+  const v=$('v'),c=$('c');
+  if(v.videoWidth){
+    c.width=v.videoWidth;c.height=v.videoHeight;
+    const l=pose.detectForVideo(v,performance.now()).landmarks[0],g=c.getContext('2d');
+    if(l){
+      const d=new mod.DrawingUtils(g);
+      d.drawConnectors(l,mod.PoseLandmarker.POSE_CONNECTIONS,{color:'#39ff88',lineWidth:4});
+      d.drawLandmarks(l,{color:'#fff',radius:3});
+      if(chk)check(l);else if(playing&&performance.now()<end)count(l);
+    }else if(playing)$('msg').textContent='Không thấy người';
+  }
+  if(chk&&performance.now()>chk.until){chk=null;$('msg').textContent='Không qua kiểm tra người thật, thử lại.';$('go').disabled=false}
+  if(playing)tick();
+  requestAnimationFrame(loop);
+}
+// kiểm tra người thật: giơ đúng tay được yêu cầu, giữ 0,6 giây
+function check(l){
+  const up=(w,s)=>l[w].visibility>.6&&l[w].y<l[s].y-.05,left=up(15,11),right=up(16,12);
+  const ok=chk.left?left&&!right:right&&!left;
+  if(!ok){chk.since=0;return}
+  chk.since=chk.since||performance.now();
+  if(performance.now()-chk.since>600){chk=null;start()}
+}
+function start(){
+  // 10 giây chuẩn bị + 60 giây thi
+  end=performance.now()+70000;pace=50000/rank()[2];next=performance.now()+10000+pace;playing=true;
+}
+function count(l){
+  // chọn bên thân nhìn rõ hơn: vai, khuỷu, cổ tay, hông, cổ chân
+  const sum=s=>s.reduce((t,i)=>t+l[i].visibility,0);
+  const L=[11,13,15,23,27],R=[12,14,16,24,28];
+  const s=sum(L)>sum(R)?L:R;
+  if(sum(s)<3){$('msg').textContent='Lùi ra để thấy cả người';return}
+  const [sh,el,wr,hip,an]=s.map(i=>l[i]);
+  const knee=l[s===L?25:26];
+  const flat=Math.abs(sh.x-an.x)*$('v').videoWidth>Math.abs(sh.y-an.y)*$('v').videoHeight;
+  if(!flat||angle(sh,hip,an)<150){$('msg').textContent='Vào tư thế: nằm sấp, thẳng lưng';down=false;return}
+  if(knee.visibility<.5||angle(hip,knee,an)<150){$('msg').textContent='Duỗi thẳng gối, không chống gối';down=false;return}
+  const e=angle(sh,el,wr);
+  if(e<95){down=true;$('msg').textContent='Đẩy lên!'}
+  else if(e>155&&down&&performance.now()-last>500){down=false;last=performance.now();$('me').textContent=++me;$('msg').textContent='Tính 1 cái ✔'}
+}
+function tick(){
+  const now=performance.now(),left=end-now;
+  if(left>60000){$('time').textContent=Math.ceil((left-60000)/1000);$('msg').textContent='Chuẩn bị…';me=0;down=false;$('me').textContent=0;return}
+  $('time').textContent=Math.max(0,Math.ceil(left/1000));
+  if(now>next&&left>0){$('bot').textContent=++bot;next=now+pace*(.7+Math.random()*.6)*(1+(60000-left)/120000)}
+  if(left<=0){
+    playing=false;
+    const win=me>bot,draw=me===bot,add=win?30:draw?5:-15;
+    pts=Math.max(0,pts+add);try{localStorage.setItem('pts',pts)}catch{}
+    show();$('msg').textContent=`${win?'THẮNG':draw?'HÒA':'THUA'} ${me}–${bot} (${add>0?'+':''}${add} điểm)`;
+    $('go').disabled=false;$('go').textContent='Đấu tiếp';
+  }
+}
+$('go').onclick=async()=>{
+  $('go').disabled=true;
+  try{if(!pose)await setup()}catch(e){$('msg').textContent='Lỗi camera hoặc tải dữ liệu: '+e.message;$('go').disabled=false;return}
+  me=bot=0;down=false;$('me').textContent=$('bot').textContent=0;
+  const left=Math.random()<.5;chk={left,since:0,until:performance.now()+10000};
+  $('msg').textContent=`Đứng trước camera, giơ tay ${left?'TRÁI':'PHẢI'} của bạn lên`;
+  $('v').scrollIntoView({behavior:'smooth'});
+};
+</script></body></html>
